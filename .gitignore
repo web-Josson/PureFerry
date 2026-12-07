@@ -1,0 +1,25 @@
+# ---------- 运行时二进制（体积大，不入库，见 scripts/fetch-runtime.ps1） ----------
+core/*.exe
+core/*.dll
+runtime/*.exe
+runtime/*.dll
+
+# ---------- 运行时数据（含用户配置与日志，禁止提交） ----------
+user-data/
+appdata/
+*.yaml
+*.yml
+!docs/**/*.yaml
+
+# ---------- 系统与编辑器 ----------
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# ---------- 日志与临时文件 ----------
+*.log
+*.tmp
+*.bak
+~$*

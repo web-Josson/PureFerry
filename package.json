@@ -1,0 +1,29 @@
+{
+  "name": "pureferry",
+  "version": "1.0.0",
+  "private": true,
+  "description": "净渡 PureFerry — 极简 Windows 代理客户端，把 Clash / Mihomo 配置变成可直接使用的代理环境",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js 17890 7890",
+    "check": "node -c server.js"
+  },
+  "keywords": [
+    "proxy",
+    "mihomo",
+    "clash",
+    "windows",
+    "residential-ip"
+  ],
+  "engines": {
+    "node": ">=16"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/web-Josson/PureFerry.git"
+  },
+  "bugs": {
+    "url": "https://github.com/web-Josson/PureFerry/issues"
+  }
+}

@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 40 40%22%3E%3Cdefs%3E%3ClinearGradient id=%22g%22 x1=%228%22 y1=%228%22 x2=%2232%22 y2=%2230%22 gradientUnits=%22userSpaceOnUse%22%3E%3Cstop stop-color=%22%233d7dff%22/%3E%3Cstop offset=%22.38%22 stop-color=%22%23e8543f%22/%3E%3Cstop offset=%22.68%22 stop-color=%22%23f5c518%22/%3E%3Cstop offset=%221%22 stop-color=%22%2334a853%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d=%22M20 5 34 30H27L20 16 13 30H6L20 5Z%22 stroke=%22url(%23g)%22 stroke-width=%222.2%22 stroke-linejoin=%22round%22 fill=%22rgba(0,194,168,.08)%22/%3E%3Cpath d=%22M3 34c5-2 9 2 17 0s12-2 17 0%22 stroke=%22%233d7dff%22 stroke-width=%221.6%22 stroke-linecap=%22round%22 opacity=%22.6%22/%3E%3C/svg%3E">
+<title>净渡 PureFerry · 极简代理</title>
+<style>
+  :root{
+    --bg:#0b1018;--panel:#141b26;--panel2:#1b2432;--line:#273243;
+    --txt:#e9eef6;--sub:#8b98ac;--a1:#00c2a8;--a2:#3d7dff;--ok:#2ecc71;--off:#394456;--red:#e05252;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{margin:0;padding:0;overflow:hidden;height:100%;width:100%}
+  body{overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    background:radial-gradient(1000px 520px at 10% -8%,#0d3b3a 0%,transparent 55%),
+               radial-gradient(900px 500px at 100% 0%,#10294a 0%,transparent 50%),var(--bg);
+    color:var(--txt);height:100vh;overflow:hidden;display:flex}
+  /* 自定义细滚动条（深色，视觉上融入界面） */
+  ::-webkit-scrollbar{width:0;height:0}
+  ::-webkit-scrollbar-track{background:transparent}
+  ::-webkit-scrollbar-thumb{background:rgba(120,140,170,.28);border-radius:8px;border:2px solid transparent;background-clip:padding-box}
+  ::-webkit-scrollbar-thumb:hover{background:rgba(0,194,168,.5);background-clip:padding-box}
+  .app{width:100%;height:100vh;background:transparent;border:none;border-radius:0;overflow-y:auto;overflow-x:hidden;transition:.4s;position:relative;display:flex;flex-direction:column}
+  .app.live{box-shadow:0 26px 90px rgba(0,194,168,.14),0 0 0 1px rgba(0,194,168,.22)}
+  header{display:flex;align-items:center;gap:10px;padding:7px 16px;border-bottom:1px solid var(--line);flex:none}
+  .logo{width:30px;height:30px;flex:none}
+  .brand{font-size:19px;font-weight:700}.brand small{font-weight:400;color:var(--sub);font-size:12px;margin-left:9px}
+  .ver{margin-left:auto;font-size:11px;color:var(--sub);border:1px solid var(--line);padding:4px 11px;border-radius:20px}
+  .traffic-btn{margin-left:auto;display:flex;align-items:center;gap:6px;background:var(--panel2);border:1px solid var(--line);color:var(--sub);font-size:11.5px;padding:6px 13px;border-radius:9px;cursor:pointer;transition:.2s}
+  .traffic-btn:hover{color:var(--a1);border-color:var(--a1)}
+  .traffic-btn svg{width:14px;height:14px;stroke:currentColor}
+  .ver{margin-left:12px}
+  main{padding:8px 13px;flex:1;display:flex;flex-direction:column;gap:6px;min-height:0}
+  /* 流量页（独立全屏） */
+  .traffic-page{display:none;position:absolute;inset:0;z-index:20;padding:24px 30px;overflow-y:auto;background:rgba(11,16,24,.82);-webkit-backdrop-filter:blur(26px) saturate(160%);backdrop-filter:blur(26px) saturate(160%);border-left:1px solid rgba(255,255,255,.06);box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 -8px 40px rgba(0,0,0,.35)}
+  .traffic-page.show{display:block;animation:pageIn .35s ease}
+  @keyframes pageIn{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
+  .tp-head{position:relative;display:flex;align-items:center;gap:12px;margin-bottom:26px}
+  .tp-back{background:var(--panel2);border:1px solid var(--line);color:var(--sub);width:34px;height:34px;border-radius:9px;cursor:pointer;font-size:18px;display:flex;align-items:center;justify-content:center;transition:.2s}
+  .tp-back:hover{color:var(--a1);border-color:var(--a1)}
+  .tp-head h2{font-size:20px;font-weight:700}
+  .tp-head .sub{font-size:11.5px;color:var(--sub);margin-left:4px}
+  .tp-live{margin-left:auto;display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--ok)}
+  .tp-live i{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 8px var(--ok);animation:pulse 1.6s infinite}
+  .tp-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:18px}
+  .tp-card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+  .tp-card span{font-size:11.5px;color:var(--sub);display:block;margin-bottom:8px}
+  .tp-card b{font-size:26px;font-weight:700;letter-spacing:.5px}
+  .tp-card.used b{color:var(--a2)}.tp-card.left b{color:var(--ok)}
+  .tp-card small{font-size:11px;color:var(--sub);font-weight:400;margin-left:6px}
+  .tp-chart{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px 22px;margin-bottom:16px}
+  .tp-chart-head{display:flex;align-items:center;margin-bottom:14px}
+  .tp-chart-head b{font-size:14px}
+  .tp-legend{margin-left:auto;display:flex;gap:16px;font-size:11px;color:var(--sub)}
+  .tp-legend span{display:flex;align-items:center;gap:5px}
+  .tp-legend i{width:9px;height:9px;border-radius:2px;display:inline-block}
+  .tp-legend .up i{background:var(--a1)}.tp-legend .down i{background:var(--a2)}
+  .chart-wrap{height:120px;position:relative}
+  .chart-wrap canvas{width:100%;height:100%}
+  .tp-usage{background:rgba(255,255,255,.045);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.05);border-radius:12px;padding:14px 16px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 22px}
+  .tp-usage-top{display:flex;justify-content:space-between;font-size:11.5px;color:var(--sub);margin-bottom:10px}
+  .tp-bar{height:11px;border-radius:7px;background:var(--panel2);overflow:hidden}
+  .tp-bar i{display:block;height:100%;width:40%;background:linear-gradient(90deg,var(--a1),var(--a2));border-radius:7px;transition:width .6s}
+  .tp-usage-foot{display:flex;justify-content:space-between;font-size:11px;color:var(--sub);margin-top:12px}
+  /* 智能区 */
+  .smart{display:flex;align-items:center;gap:22px;min-height:100px;background:linear-gradient(120deg,rgba(0,194,168,.1),rgba(61,125,255,.05));border:1px solid rgba(0,194,168,.25);border-radius:17px;padding:8px 15px;margin-bottom:5px;transition:.4s}
+  .app.live .smart{background:linear-gradient(120deg,rgba(0,194,168,.2),rgba(61,125,255,.1));border-color:rgba(0,194,168,.5)}
+  .orb{width:40px;height:40px;border-radius:50%;flex:none;background:conic-gradient(from 0deg,#44505f,#5a6675,#44505f);display:flex;align-items:center;justify-content:center;position:relative;transition:.4s}
+  .app.live .orb{background:conic-gradient(from 0deg,var(--a1),var(--a2),var(--a1));animation:breathe 1.9s ease-in-out infinite}
+  @keyframes breathe{0%,100%{box-shadow:0 0 18px rgba(0,194,168,.45),0 0 34px rgba(61,125,255,.22);filter:brightness(1)}50%{box-shadow:0 0 30px rgba(0,194,168,.85),0 0 58px rgba(61,125,255,.45);filter:brightness(1.28)}}50%{box-shadow:0 0 42px rgba(0,194,168,.75),0 0 60px rgba(61,125,255,.35)}}
+  .orb::after{content:"";position:absolute;inset:6px;border-radius:50%;background:var(--panel)}
+  .orb svg{position:relative;z-index:1;width:27px;height:27px;stroke:#8894a6;transition:.4s}
+  .app.live .orb svg{stroke:#fff}
+  .st{flex:1}
+  .st h1{font-size:18px;margin-bottom:5px;display:flex;align-items:center}
+  .st p{color:var(--sub);font-size:12.5px;line-height:1.6}
+  .pill{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;padding:3px 10px;border-radius:20px;background:rgba(139,152,172,.13);color:var(--sub);border:1px solid var(--line);margin-left:10px;vertical-align:middle;transition:.4s}
+  .app.live .pill{background:rgba(46,204,113,.14);color:var(--ok);border-color:rgba(46,204,113,.35)}
+  .dot{width:7px;height:7px;border-radius:50%;background:currentColor;box-shadow:0 0 8px currentColor}
+  .app.live .dot{animation:pulse 1.6s ease-in-out infinite}
+  @keyframes pulse{50%{opacity:.35}}
+  .bigbtn{border:none;border-radius:13px;padding:15px 28px;font-size:15px;font-weight:700;color:#fff;cursor:pointer;background:linear-gradient(90deg,var(--a1),var(--a2));box-shadow:0 8px 24px rgba(0,194,168,.28);transition:.25s;white-space:nowrap}
+  .bigbtn:hover{filter:brightness(1.12);transform:translateY(-2px)}
+  .bigbtn.off{background:linear-gradient(90deg,#e05252,#c0392b);box-shadow:0 8px 24px rgba(224,82,82,.26)}
+  .feat{display:flex;gap:7px;flex-wrap:wrap;margin-top:9px}
+  .feat span{font-size:10.5px;color:var(--sub);background:var(--panel2);border:1px solid var(--line);padding:3px 8px;border-radius:6px;transition:.3s}
+  .app.live .feat span{color:var(--ok);border-color:rgba(46,204,113,.25);background:rgba(46,204,113,.07)}
+  /* 两层 */
+  .manual{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:0}
+  .layer{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 19px;transition:.3s}
+  .app.live .layer{border-color:rgba(0,194,168,.2)}
+  .layer h3{font-size:11px;color:var(--a1);letter-spacing:1px;margin-bottom:3px}
+  .layer .hint{font-size:10.5px;color:var(--sub);margin-bottom:11px}
+  .seg{display:flex;gap:6px;background:var(--panel2);padding:4px;border-radius:10px}
+  .seg button{flex:1;border:none;background:transparent;color:var(--sub);font-size:12.5px;padding:9px 4px;border-radius:7px;cursor:pointer;font-weight:600;transition:.2s}
+  .seg button.on{background:linear-gradient(90deg,rgba(0,194,168,.22),rgba(61,125,255,.16));color:var(--txt)}
+  .segdesc{font-size:10.5px;color:var(--sub);margin-top:9px;line-height:1.5;min-height:30px}
+  .sw{display:flex;align-items:center;gap:11px;padding:9px 0;border-top:1px solid var(--line)}
+  .sw:first-of-type{border-top:none}
+  .sw .t{flex:1}.sw .t b{display:block;font-size:12.5px}.sw .t span{font-size:10.5px;color:var(--sub)}
+  .tg{width:44px;height:25px;border-radius:20px;background:var(--off);position:relative;cursor:pointer;flex:none;transition:.25s;border:none}
+  .tg::after{content:"";position:absolute;top:3px;left:3px;width:19px;height:19px;border-radius:50%;background:#fff;transition:.25s;box-shadow:0 2px 6px rgba(0,0,0,.4)}
+  .tg.on{background:linear-gradient(90deg,var(--a1),var(--a2))}.tg.on::after{left:22px}
+  /* 配置区 */
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:7px 12px;margin-bottom:0}
+  .ct{display:flex;align-items:center;gap:9px;margin-bottom:7px}
+  .ct b{font-size:14px}.ct span{font-size:11px;color:var(--sub)}
+  .okbadge{margin-left:auto;font-size:11px;color:var(--ok);background:rgba(46,204,113,.12);border:1px solid rgba(46,204,113,.3);padding:3px 10px;border-radius:20px;display:none}
+  .okbadge.show{display:inline-block}
+  .tabs{display:flex;gap:6px;background:var(--panel2);padding:4px;border-radius:10px;margin-bottom:11px;width:max-content}
+  .tab{border:none;background:transparent;color:var(--sub);font-size:12px;padding:7px 18px;border-radius:7px;cursor:pointer;font-weight:600}
+  .tab.active{background:linear-gradient(90deg,rgba(0,194,168,.2),rgba(61,125,255,.15));color:var(--txt)}
+  textarea{width:100%;height:52px;box-sizing:border-box;resize:none;overflow-y:auto;background:#0d131c;border:1px solid var(--line);border-radius:10px;color:var(--txt);padding:9px 11px;font-size:11.5px;line-height:1.5;font-family:Consolas,Monaco,monospace;outline:none;transition:none;scrollbar-width:thin}
+  textarea:focus{border-color:var(--a1)}
+  .drop{border:1.5px dashed var(--line);border-radius:10px;height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;line-height:1.1;cursor:pointer;background:#0d131c;box-sizing:border-box;transition:.25s}
+  .drop svg{width:23px;height:23px;stroke:var(--a1)}
+  .drop b{font-size:12.5px}.drop span{font-size:11px;color:var(--sub)}
+  #fileInput{display:none}
+  .detect{font-size:11.5px;color:var(--sub);margin-top:8px}
+  .detect b{color:var(--a1)}
+  .actions{display:flex;gap:10px;margin-top:10px}
+  .pri,.gho{border:none;border-radius:9px;padding:10px 20px;font-size:13px;font-weight:600;cursor:pointer}
+  .pri{background:linear-gradient(90deg,var(--a1),var(--a2));color:#fff;flex:1}
+  .gho{background:var(--panel2);color:var(--sub);border:1px solid var(--line)}
+  .node{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:9px;background:var(--panel2);margin-bottom:6px;font-size:12.5px}
+  .node.active{border:1px solid rgba(0,194,168,.4)}
+  .tag{font-size:10px;padding:2px 7px;border-radius:5px;background:#2a3546;color:var(--sub)}
+  .tag.g{background:rgba(46,204,113,.14);color:var(--ok)}
+  .ds{color:var(--sub);font-size:11px;margin-left:auto}
+  footer{display:flex;justify-content:space-between;padding:13px 26px;border-top:1px solid var(--line);font-size:10.5px;color:var(--sub)}
+  #toast{position:fixed;bottom:26px;left:50%;transform:translateX(-50%) translateY(18px);background:var(--panel2);border:1px solid var(--line);padding:11px 20px;border-radius:10px;font-size:13px;opacity:0;transition:.3s;pointer-events:none;z-index:99}
+  #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  @media(max-width:680px){.manual{grid-template-columns:1fr}.smart{flex-wrap:wrap}}
+
+/* ===== 智能区充能粒子流（仅运行时） ===== */
+.smart{position:relative;overflow:hidden}
+.smart::after{
+  content:'';position:absolute;inset:0;pointer-events:none;opacity:0;
+  background-image:
+    radial-gradient(circle, rgba(0,255,220,.85) 0 1.4px, transparent 1.8px),
+    radial-gradient(circle, rgba(90,170,255,.7) 0 1.2px, transparent 1.6px),
+    radial-gradient(circle, rgba(255,255,255,.6) 0 1px, transparent 1.4px);
+  background-size:140px 24px, 190px 18px, 90px 30px;
+  background-position:0 30%, 60px 60%, 30px 80%;
+  background-repeat:repeat-x;
+  transition:opacity .5s;
+}
+.smart.liveP::after{
+  opacity:.55;
+  animation:particleFlow 2.6s linear infinite;
+}
+.smart.liveP::before{
+  content:'';position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+  background:linear-gradient(90deg,transparent 0%,rgba(0,194,168,.10) 35%,rgba(61,125,255,.14) 60%,transparent 100%);
+  background-size:45% 100%;background-repeat:no-repeat;
+  animation:sweepGlow 3.2s ease-in-out infinite;
+  opacity:.75;
+}
+@keyframes particleFlow{
+  0%{background-position:0 30%, 60px 60%, 30px 80%}
+  100%{background-position:140px 30%, 250px 60%, 120px 80%}
+}
+@keyframes sweepGlow{
+  0%{background-position:-45% 0}
+  55%{background-position:145% 0}
+  100%{background-position:145% 0}
+}
+
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <header>
+    <svg class="logo" viewBox="0 0 40 40" fill="none">
+      <defs>
+        <linearGradient id="g" x1="8" y1="8" x2="32" y2="30" gradientUnits="userSpaceOnUse">
+          <stop stop-color="#3d7dff"/><stop offset=".38" stop-color="#e8543f"/><stop offset=".68" stop-color="#f5c518"/><stop offset="1" stop-color="#34a853"/>
+        </linearGradient>
+        <linearGradient id="wave" x1="3" y1="30" x2="37" y2="30" gradientUnits="userSpaceOnUse"><stop stop-color="#00c2a8" stop-opacity=".3"/><stop offset="1" stop-color="#3d7dff" stop-opacity=".8"/></linearGradient>
+      </defs>
+      <!-- A字形山峰（上一版造型），配色融入反重力彩色 -->
+      <path d="M20 5 34 30H27L20 16 13 30H6L20 5Z" stroke="url(#g)" stroke-width="2.2" stroke-linejoin="round" fill="rgba(0,194,168,.08)"/>
+      
+      <!-- 山下的渡海水波（保留净渡的青蓝） -->
+      <path d="M3 34c5-2 9 2 17 0s12-2 17 0" stroke="url(#wave)" stroke-width="1.6" stroke-linecap="round"/>
+    </svg>
+    <div class="brand">净渡 <small>PureFerry · 极简代理，让出海变简单。静态住宅，纯净IP，天然支持Antigravity</small></div>
+    <button class="traffic-btn" id="trafficBtn">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><path d="M4 18V9m5 9V5m5 13v-7m5 7V8"/></svg>
+      流量查询
+    </button>
+    <button class="traffic-btn" id="settingsBtn" style="margin-left:8px">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      设置
+    </button>
+    <div class="ver" style="font-size:10px;padding:3px 8px">v1.0</div>
+  </header>
+
+  <!-- 流量详情页（独立页面） -->
+  <section class="traffic-page" id="trafficPage">
+    <div class="tp-head">
+      <button class="tp-back" id="tpBack">←</button>
+      <h2>流量统计</h2>
+      <span class="tp-live"><i></i>实时</span>
+    </div>
+    <div class="tp-cards">
+      <div class="tp-card used"><span>累计上传</span><b id="upTotal">0<small>B</small></b></div>
+      <div class="tp-card left"><span>累计下载</span><b id="downTotal">0<small>B</small></b></div>
+      <div class="tp-card"><span>累计总量</span><b id="allTotal">0<small>B</small></b></div>
+    </div>
+    <div class="tp-chart">
+      <div class="tp-chart-head">
+        <b>实时速率</b>
+        <div class="tp-legend"><span class="up"><i></i>上传 <em id="upVal" style="font-style:normal">0 B/s</em></span><span class="down"><i></i>下载 <em id="downVal" style="font-style:normal">0 B/s</em></span></div>
+      </div>
+      <div class="chart-wrap"><canvas id="trafficChart"></canvas></div>
+    </div>
+  </section>
+
+  <!-- 设置页（独立页面） -->
+  <section class="traffic-page" id="settingsPage">
+    <div class="tp-head">
+      <button class="tp-back" id="stBack">←</button>
+      <h2>设置</h2><span class="sub">端口与运行参数</span>
+    </div>
+
+    <div class="tp-usage" style="margin-bottom:16px">
+      <div class="tp-chart-head" style="margin-bottom:14px"><b>端口配置</b><span class="sub" style="margin-left:auto;font-size:11px;color:var(--sub)">冲突时启动器会自动换端口</span></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+        <div>
+          <div style="font-size:11.5px;color:var(--sub);margin-bottom:7px">界面端口</div>
+          <div style="background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:11px 14px;font-family:Consolas,monospace;font-size:14px" id="webPortVal">17890</div>
+        </div>
+        <div>
+          <div style="font-size:11.5px;color:var(--sub);margin-bottom:7px">代理端口 (mixed)</div>
+          <div style="background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:11px 14px;font-family:Consolas,monospace;font-size:14px" id="mixPortVal">7890</div>
+        </div>
+      </div>
+      <div class="tp-usage-foot" style="margin-top:12px"><span>系统代理会指向「代理端口」；关闭软件时自动恢复</span></div>
+    </div>
+
+    <div class="tp-usage" style="margin-bottom:16px">
+      <div class="tp-chart-head" style="margin-bottom:14px"><b>流量模式</b></div>
+      <div class="seg" id="modeSeg" style="max-width:320px">
+        <button class="on" data-mode="rule">规则</button>
+        <button data-mode="global">全局</button>
+      </div>
+      <div class="tp-usage-foot" style="margin-top:10px"><span id="modeTip">规则：Google 走住宅，国内直连，省流量（推荐）</span></div>
+    </div>
+
+    <div class="tp-usage">
+      <div class="tp-chart-head" style="margin-bottom:14px"><b>运行状态</b></div>
+      <div style="display:flex;flex-direction:column;gap:9px;font-size:12.5px">
+        <div style="display:flex;justify-content:space-between"><span style="color:var(--sub)">内核</span><b id="stKernel" style="color:var(--sub)">未运行</b></div>
+        <div style="display:flex;justify-content:space-between"><span style="color:var(--sub)">系统代理</span><b id="stProxy" style="color:var(--sub)">未知</b></div>
+        <div style="display:flex;justify-content:space-between"><span style="color:var(--sub)">出口节点</span><b id="stNode" style="color:var(--sub)">—</b></div>
+      </div>
+    </div>
+  </section>
+
+  <main>
+    <section class="smart" style="flex:0 0 auto">
+      <div class="orb"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></div>
+      <div class="st">
+        <h1 id="heroTitle" style="font-size:16px!important">一键智能开启<span class="pill" id="hp"><i class="dot"></i>待配置</span></h1>
+        <p id="heroDesc">粘贴配置内容后点击右侧，自动设为 <b>规则 + 系统代理 + 虚拟网卡</b><br>国内直连 · Google 走住宅 · 反重力正常加载</p>
+        <div class="feat"><span>🇨🇳 国内直连</span><span>🇺🇸 Google 走住宅</span><span>⚡ 省流量</span><span><svg viewBox="0 0 24 20" style="width:13px;height:11px;vertical-align:-1px;margin-right:4px"><defs><linearGradient id="ag" x1="4" y1="18" x2="20" y2="2" gradientUnits="userSpaceOnUse"><stop stop-color="#3d7dff"/><stop offset=".35" stop-color="#4a9eff"/><stop offset=".55" stop-color="#e8543f"/><stop offset=".78" stop-color="#f5c518"/><stop offset="1" stop-color="#34a853"/></linearGradient></defs><path d="M12 1.5c-2.2 0-3.3 1.7-4.4 4.1L3.2 18h2.6l3.4-8.2c.7-1.7 1.4-3.2 2.8-3.2s2.1 1.5 2.8 3.2L18.2 18h2.6L16.4 5.6C15.3 3.2 14.2 1.5 12 1.5Z" fill="url(#ag)"/></svg>反重力可用</span></div>
+      </div>
+      <button class="bigbtn" id="smartBtn">智能开启</button>
+    </section>
+
+    <!-- 两层手动区 -->
+    <div class="manual" style="flex:0 0 auto">
+      <div class="layer">
+        <h3>① 流量模式</h3>
+        <div class="hint">决定流量往哪走 · 二选一</div>
+        <div class="seg" id="seg">
+          <button class="on" data-m="rule">规则</button>
+          <button data-m="global">全局</button>
+        </div>
+        <div class="segdesc" id="modeDesc">规则：Google 走住宅，国内直连，省流量（推荐）</div>
+      </div>
+      <div class="layer">
+        <h3>② 接管通道</h3>
+        <div class="hint">决定流量怎么进来 · 可同时开</div>
+        <div class="sw"><div class="t"><b>系统代理</b><span>浏览器、普通软件</span></div><button class="tg" id="sys"></button></div>
+        <div class="sw"><div class="t"><b>虚拟网卡 TUN</b><span>接管全部流量，使用反重力时需开启此功能</span></div><button class="tg" id="tun"></button></div>
+      </div>
+    </div>
+
+    <!-- 配置导入 -->
+    <section class="card">
+      <div class="ct" style="flex:0 0 auto"><b>载入配置</b><span>两种方式任选</span><span id="cfgStatus" style="margin-left:auto;font-size:11px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:280px">未输入</span></div>
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;flex:0 0 auto">
+        <div class="tabs" style="margin-bottom:0">
+          <button class="tab active" id="tabPaste">粘贴链接 / 文本</button>
+          <button class="tab" id="tabFile">上传配置文件</button>
+        </div>
+        <span class="okbadge" id="cfgOk" style="margin-left:auto">✓ 已载入</span><button class="gho" id="clear" style="padding:6px 15px;font-size:12px;border-radius:8px">清空</button>
+      </div>
+      <div id="panePaste" style="display:block;height:52px">
+        <textarea id="cfg" placeholder="在此粘贴配置内容（YAML 格式）"></textarea>
+      </div>
+      <div id="paneFile" style="display:none;height:52px">
+        <div class="drop" id="drop">
+          <div style="display:flex;align-items:center;justify-content:center;gap:7px">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" style="width:15px;height:15px;flex:none;stroke:var(--a1)"><path d="M12 16V4m0 0L8 8m4-4 4 4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+            <b style="font-size:12px">点击选择，或把 .yaml 文件拖到这里</b>
+          </div>
+          <span style="font-size:10.5px;opacity:.75;margin-top:3px">支持 .yaml / .yml / .txt</span>
+        </div>
+        <input type="file" id="fileInput" accept=".yaml,.yml,.txt">
+      </div>
+    </section>
+    <!-- 节点测试 -->
+    <section class="card" style="flex:1 1 auto;display:flex;flex-direction:column;min-height:200px">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+        <b style="font-size:14px">节点测试</b>
+        <span style="font-size:11px;color:var(--sub)">验证真实出口 IP</span>
+        <button id="btnTest" style="margin-left:auto;border:none;border-radius:9px;padding:8px 20px;font-size:12.5px;font-weight:600;color:#fff;background:linear-gradient(90deg,var(--a1),var(--a2));cursor:pointer;white-space:nowrap">开始测试</button>
+      </div>
+      <div id="testResult" style="font-size:12px;line-height:1.72;display:flex;flex-direction:column;gap:0;flex:1 1 auto;min-height:0">
+        <div style="display:flex;gap:6px;align-items:baseline"><span style="color:var(--sub);flex:none">• 出口 IP：</span><b id="tIp" style="color:var(--sub);font-weight:600"></b></div>
+        <div style="display:flex;gap:6px;align-items:baseline"><span style="color:var(--sub);flex:none">• 归属：</span><b id="tLoc" style="color:var(--sub);font-weight:600"></b></div>
+        <div style="display:flex;gap:6px;align-items:baseline"><span style="color:var(--sub);flex:none">• 运营商：</span><b id="tIsp" style="color:var(--sub);font-weight:600"></b></div>
+        <div style="display:flex;gap:6px;align-items:baseline"><span style="color:var(--sub);flex:none">• 时区：</span><b id="tTz" style="color:var(--sub);font-weight:600"></b></div>
+        <div style="display:flex;gap:6px;align-items:baseline"><span style="color:var(--sub);flex:none">• 机房 IP：</span><b id="tHost" style="color:var(--sub);font-weight:600"></b></div>
+        <div style="display:flex;gap:6px;align-items:baseline"><span style="color:var(--sub);flex:none">• 代理标记：</span><b id="tProxy" style="color:var(--sub);font-weight:600"></b></div>
+        <div style="display:flex;gap:6px;align-items:baseline"><span style="color:var(--sub);flex:none">• DNS 泄露：</span><b id="tLeak" style="color:var(--sub);font-weight:600"></b></div>
+        <div id="tVerdict" style="margin-top:auto;padding:9px 12px;border-radius:8px;background:rgba(245,166,35,.12);color:#f5a623;font-size:11.5px;line-height:1.6;font-weight:500">⚠ 尚未完成配置 · 无法显示住宅节点状态</div>
+      </div>
+    </section>
+  </main>
+  <footer style="display:none"></footer>
+</div>
+<div id="toast"></div>
+
+<script>
+  const API = location.origin;  // 动态跟随当前页面端口，避免端口不一致导致 Failed to fetch
+  const $=id=>document.getElementById(id);
+  const toast=m=>{const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),2600)};
+  let live=false,cfgLoaded=false,fileName='',cfgText='';
+  const modeText={rule:'规则：Google 走住宅，国内直连，省流量（推荐）',global:'全局：所有流量走住宅 · 流量消耗大，国内变慢'};
+  const fmt=b=>b>1048576?(b/1048576).toFixed(2)+' MB/s':b>1024?(b/1024).toFixed(1)+' KB/s':b.toFixed(0)+' B/s';
+
+  // 智能开启/关闭 —— 真实调用内核
+  // 统一读取配置内容：textarea 实时值 > 缓存值
+  function readCfg(){
+    const ta = document.getElementById('cfg');
+    let v = '';
+    if (ta && typeof ta.value === 'string') v = ta.value;
+    if (!v || !v.trim()) v = cfgText || '';
+    return String(v || '').trim();
+  }
+
+  $('smartBtn').onclick=async()=>{
+    const text = readCfg();
+    if(!text){
+      toast('配置为空：请粘贴配置内容后再点开启');
+      return;
+    }
+    if(!live){
+      $('smartBtn').textContent='启动中…';$('smartBtn').disabled=true;
+      try{
+        const r = await (await fetch(API+'/api/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text})})).json();
+        if(!r.ok) throw new Error(r.error||'启动失败');
+        live=true;cfgLoaded=true;cfgText=text;
+        document.querySelector('.smart').classList.add('liveP');
+        $('cfgOk').classList.add('show');
+        $('app').classList.add('live');
+        setSeg('rule');
+        $('sys').classList.add('on');$('tun').classList.add('on');
+        $('smartBtn').textContent='一键关闭';$('smartBtn').classList.add('off');
+        $('heroTitle').innerHTML='智能模式运行中<span class="pill"><i class="dot"></i>已连接</span>';
+        $('heroDesc').innerHTML='规则 + 系统代理 + 虚拟网卡 全部生效<br>内核 PID <b>'+r.pid+'</b> · 本地代理 <b>127.0.0.1:7890</b>';
+        refreshProxies();
+        toast('✓ 已启动：规则 + 系统代理 + 虚拟网卡');
+      }catch(e){
+        toast('✗ 启动失败：'+e.message);
+        $('smartBtn').textContent='智能开启';
+      }finally{ $('smartBtn').disabled=false; }
+    }else{
+      await (await fetch(API+'/api/stop')).json();
+      live=false;
+      $('app').classList.remove('live');var sm3=document.querySelector('.smart');if(sm3)sm3.classList.remove('liveP');
+      $('sys').classList.remove('on');$('tun').classList.remove('on');
+      $('smartBtn').textContent='智能开启';$('smartBtn').classList.remove('off');
+      $('heroTitle').innerHTML='一键智能开启<span class="pill"><i class="dot"></i>已就绪</span>';
+      $('heroDesc').innerHTML='配置已载入 · 点击右侧，自动设为 <b>规则 + 系统代理 + 虚拟网卡</b><br>国内直连 · Google 走住宅 · 反重力正常加载';
+      stopTrafficPolling();
+      toast('已关闭 · 网络恢复直连');
+    }
+  };
+
+  // 从内核真实读取节点
+  async function refreshProxies(){
+    try{
+      const r = await (await fetch(API+'/api/proxies')).json();
+      const d = (r && r.data) ? r.data : r;
+      if(!d || typeof d!=='object') return;
+      const g = d['Google出口'];
+      if(g && g.now){
+        const el = document.getElementById('stNode');
+        if(el){ el.textContent = g.now; el.style.color = 'var(--a1)'; }
+      }
+    }catch(e){}
+  }
+
+  function setSeg(m){document.querySelectorAll('#seg button').forEach(b=>b.classList.toggle('on',b.dataset.m===m));$('modeDesc').textContent=modeText[m]}
+  document.querySelectorAll('#seg button').forEach(b=>b.onclick=async()=>{
+    setSeg(b.dataset.m);
+    if(live) await (await fetch(API+'/api/mode',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:b.dataset.m})})).json();
+    toast('模式已切换：'+b.dataset.m+(live?'（已下发内核）':'（启动后生效）'));
+  });
+  ['sys','tun'].forEach(id=>$(id).onclick=()=>{
+    $(id).classList.toggle('on');
+    toast((id==='sys'?'系统代理':'虚拟网卡')+(($(id).classList.contains('on'))?' 已开':' 已关')+'（由智能开启统一管理）');
+  });
+
+  // 粘贴/输入监听（多重兜底 + 视觉反馈）
+  let cfgEl = document.getElementById('cfg');
+  const cfgStatus = document.getElementById('cfgStatus');
+  function updateStatus(){
+    if(!cfgEl) return;
+    const v = (cfgEl.value||'');
+    const n = v.trim().length;
+    if(cfgStatus){
+      if(n === 0){ cfgStatus.textContent = '未输入'; cfgStatus.style.color='var(--sub)'; }
+      else if(n < 20){ cfgStatus.textContent = '内容过短（'+n+' 字符），请确认已粘贴完整配置'; cfgStatus.style.color='#f5a623'; }
+      else { cfgStatus.textContent = '已识别 '+n+' 字符 · 可以点击「智能开启」'; cfgStatus.style.color='var(--a1)'; }
+    }
+    if(n > 0) cfgText = v.trim();
+  }
+  if (cfgEl) {
+    ['input','change','keyup','blur','paste','cut','focus'].forEach(ev=>{
+      cfgEl.addEventListener(ev, ()=>{ setTimeout(updateStatus, 20); setTimeout(updateStatus, 200); });
+    });
+    if(document.getElementById('smartBtn')){
+      document.getElementById('smartBtn').addEventListener('mousedown', updateStatus, true);
+    }
+    setInterval(updateStatus, 1000);  // 每秒兜底刷新
+  }
+  updateStatus();
+
+  // ===== 自动恢复上次保存的配置 =====
+  (async function restoreSaved(){
+    try{
+      const r = await (await fetch(API+'/api/saved-config')).json();
+      if(r && r.ok && r.has && r.text){
+        const ta = document.getElementById('cfg');
+        if(ta){
+          ta.value = r.text;
+          cfgText = r.text;
+          cfgLoaded = true;
+          const ok = document.getElementById('cfgOk');
+          if(ok) ok.classList.add('show');
+          updateStatus();
+          toast('已恢复上次配置 · '+r.length+' 字符');
+        }
+      }
+    }catch(e){ /* 静默失败，不影响使用 */ }
+  })();
+
+
+
+  cfgEl = document.getElementById('cfg');
+  if (cfgEl) {
+    const sync = ()=>{ const v = (cfgEl.value||'').trim(); if(v) cfgText = v; };
+    cfgEl.addEventListener('input', sync);
+    cfgEl.addEventListener('change', sync);
+    cfgEl.addEventListener('keyup', sync);
+    cfgEl.addEventListener('blur', sync);
+    cfgEl.addEventListener('paste', ()=>{
+      setTimeout(sync, 30);
+      setTimeout(sync, 200);
+      setTimeout(sync, 600);
+    });
+    // 点击开启前再兜底同步一次
+    document.getElementById('smartBtn').addEventListener('mousedown', sync, true);
+  }
+
+
+  cfgEl = document.getElementById('cfg');
+  if (cfgEl) {
+    cfgEl.addEventListener('input', ()=>{
+      const v = cfgEl.value.trim();
+      if (v.length > 0) { cfgText = v; }
+    });
+    cfgEl.addEventListener('paste', ()=>{ setTimeout(()=>{
+      const v = cfgEl.value.trim();
+      if (v.length > 0) cfgText = v;
+    }, 50); });
+  }
+
+  // 导入交互
+  $('tabPaste').onclick=()=>{$('tabPaste').classList.add('active');$('tabFile').classList.remove('active');$('panePaste').style.display='block';$('paneFile').style.display='none'};
+  $('tabFile').onclick=()=>{$('tabFile').classList.add('active');$('tabPaste').classList.remove('active');$('panePaste').style.display='none';$('paneFile').style.display='block'};
+  $('drop').onclick=()=>{
+    const inp=document.createElement('input');inp.type='file';inp.accept='.yaml,.yml,.txt';
+    inp.onchange=()=>{const f=inp.files[0];if(!f)return;const rd=new FileReader();
+      rd.onload=()=>{fileName=f.name;cfgText=rd.result};rd.readAsText(f)};
+    inp.click();
+  };
+  $('fileInput').onchange=()=>{
+    const f=$('fileInput').files[0]; if(!f)return;
+    const rd=new FileReader(); rd.onload=()=>{fileName=f.name;cfgText=rd.result}; rd.readAsText(f);
+  };
+  // 流量详情页开关 + 动态曲线
+  let chartTimer=null, chartData=[];
+  function drawChart(){
+    const cv=$('trafficChart'); if(!cv) return;
+    const ctx=cv.getContext('2d'); const w=cv.width=cv.clientWidth*2, h=cv.height=cv.clientHeight*2;
+    ctx.clearRect(0,0,w,h);
+    const n=chartData.length; if(n<2) return;
+    const max=Math.max(...chartData.map(d=>Math.max(d.up,d.down)),1);
+    const draw=(key,color,fill)=>{
+      ctx.beginPath();
+      chartData.forEach((d,i)=>{const x=i/(n-1)*w, y=h-(d[key]/max)*(h*0.85)-h*0.05; i?ctx.lineTo(x,y):ctx.moveTo(x,y)});
+      ctx.strokeStyle=color; ctx.lineWidth=3; ctx.stroke();
+      if(fill){ctx.lineTo(w,h);ctx.lineTo(0,h);ctx.closePath();ctx.fillStyle=fill;ctx.fill()}
+    };
+    draw('down','#3d7dff','rgba(61,125,255,.12)');
+    draw('up','#00c2a8','rgba(0,194,168,.1)');
+  }
+  const fmtB=b=>{b=Number(b)||0;if(b>=1073741824)return (b/1073741824).toFixed(2);if(b>=1048576)return (b/1048576).toFixed(2);if(b>=1024)return (b/1024).toFixed(1);return b.toFixed(0)};
+  const unitB=b=>{b=Number(b)||0;return b>=1073741824?'GB':b>=1048576?'MB':b>=1024?'KB':'B'};
+  async function pulseData(){
+    let d=null;
+    try{ d=await (await fetch(API+'/api/traffic')).json(); }catch(e){}
+    const up=d&&d.up||0, down=d&&d.down||0;
+    const upT=d&&d.upTotal||0, downT=d&&d.downTotal||0;
+    chartData.push({up,down});
+    if(chartData.length>60) chartData.shift();
+    if($('upVal'))$('upVal').textContent=fmtB(up)+' '+unitB(up)+'/s';
+    if($('downVal'))$('downVal').textContent=fmtB(down)+' '+unitB(down)+'/s';
+    if($('upTotal')){ $('upTotal').innerHTML=fmtB(upT)+'<small>'+unitB(upT)+'</small>' }
+    if($('downTotal')){ $('downTotal').innerHTML=fmtB(downT)+'<small>'+unitB(downT)+'</small>' }
+    if($('allTotal')){ const tt=upT+downT; $('allTotal').innerHTML=fmtB(tt)+'<small>'+unitB(tt)+'</small>' }
+    drawChart();
+  }
+  function startTrafficPolling(){ if(!chartTimer){ chartTimer=setInterval(pulseData,1000); pulseData(); } }
+  function stopTrafficPolling(){ if(chartTimer){clearInterval(chartTimer);chartTimer=null;} }
+  $('trafficBtn').onclick=()=>{
+    $('trafficPage').classList.add('show');
+    if(live) startTrafficPolling();
+    else toast('请先智能开启，再查看实时流量');
+  };
+  $('tpBack').onclick=()=>{$('trafficPage').classList.remove('show');stopTrafficPolling()};
+
+
+  // ===== 节点测试 =====
+  $('btnTest').onclick = async () => {
+    const btn = $('btnTest'), vd = $('tVerdict');
+    btn.disabled = true; btn.textContent = '测试中…';
+    vd.style.background = 'rgba(120,140,170,.12)'; vd.style.color = 'var(--sub)';
+    vd.textContent = '正在检测，请稍候…';
+    const setV = (id, text, color) => {
+      const el = document.getElementById(id);
+      if(el){ el.textContent = text; el.style.color = color || 'var(--txt)'; }
+    };
+    try{
+      const r = await (await fetch(API+'/api/test-node')).json();
+      if(!r.ok){
+        ['tIp','tLoc','tIsp','tTz','tHost','tProxy','tLeak'].forEach(id=>setV(id,'—','var(--sub)'));
+        vd.style.background='rgba(224,82,82,.12)'; vd.style.color='#e05252';
+        vd.textContent='✗ 测试失败：'+(r.error||'未知错误');
+      } else {
+        setV('tIp', r.ip || '—', 'var(--a1)');
+        setV('tLoc', (r.country||'') + (r.city? ' / '+r.city : ''), 'var(--txt)');
+        setV('tIsp', r.isp || '—', 'var(--txt)');
+        setV('tTz',  (r.timezone||'—') + (r.tzConsistent? ' · 与本地一致':' · 与本地不同'),
+             r.tzConsistent? 'var(--txt)':'#f5a623');
+        setV('tHost', r.hosting? '是 ✗':'否 ✓', r.hosting? '#e05252':'var(--ok)');
+        setV('tProxy', r.proxy? '是 ✗':'否 ✓', r.proxy? '#e05252':'var(--ok)');
+        if(r.leak === null || r.leak === undefined){
+          setV('tLeak','无法判定','var(--sub)');
+        } else {
+          setV('tLeak', r.leak? '发现泄露 ✗':'无泄露 ✓', r.leak? '#e05252':'var(--ok)');
+        }
+        const clean = (!r.hosting && !r.proxy && r.leak !== true);
+        vd.style.background = clean? 'rgba(46,204,113,.12)':'rgba(224,82,82,.12)';
+        vd.style.color = clean? 'var(--ok)':'#e05252';
+        let msg = clean? '✓ 住宅节点正常，Google 会认为是真实家庭用户' : '✗ 检测到异常特征，可能被风控';
+        if(r.localIp && !r.leak) msg += '（本地出口 '+r.localIp+' 已隐藏）';
+        vd.textContent = msg;
+      }
+    }catch(e){
+      vd.style.background='rgba(224,82,82,.12)'; vd.style.color='#e05252';
+      vd.textContent='✗ 请求失败：'+e.message;
+    }finally{
+      btn.disabled = false; btn.textContent = '开始测试';
+    }
+  };
+
+  // ===== 设置页 =====
+  let portsCache={webPort:17890,mixPort:7890};
+  async function loadPorts(){
+    try{ const d=await (await fetch(API+'/api/ports')).json();
+      if(d&&d.webPort){ portsCache=d; $('webPortVal').textContent=d.webPort; $('mixPortVal').textContent=d.mixPort; }
+    }catch(e){}
+  }
+  async function refreshStatus(){
+    try{
+      const d=await (await fetch(API+'/api/status')).json();
+      $('stKernel').textContent=d.running?('运行中 · PID '+(d.pid||'')):'未运行';
+      $('stKernel').style.color=d.running?'var(--ok)':'var(--sub)';
+    }catch(e){ $('stKernel').textContent='未知'; }
+    try{
+      const d=await (await fetch(API+'/api/proxies')).json();
+      const g=d['Google出口'];
+      if(g){ $('stNode').textContent=g.now||'—'; $('stNode').style.color='var(--a1)'; }
+    }catch(e){}
+    $('stProxy').textContent=live?'已开启':'已关闭';
+    $('stProxy').style.color=live?'var(--ok)':'var(--sub)';
+  }
+  $('settingsBtn').onclick=async()=>{
+    $('settingsPage').classList.add('show');
+    await loadPorts(); await refreshStatus();
+  };
+  $('stBack').onclick=()=>$('settingsPage').classList.remove('show');
+  document.querySelectorAll('#modeSeg button').forEach(b=>b.onclick=async()=>{
+    document.querySelectorAll('#modeSeg button').forEach(x=>x.classList.remove('on'));
+    b.classList.add('on');
+    const m=b.dataset.mode;
+    $('modeTip').textContent = m==='rule'?'规则：Google 走住宅，国内直连，省流量（推荐）':'全局：所有流量走住宅，消耗流量大';
+    try{ await (await fetch(API+'/api/mode',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:m})})).json(); }catch(e){}
+    toast('模式已切换：'+(m==='rule'?'规则':'全局'));
+  });
+  $('clear').onclick=async()=>{
+    try{ await fetch(API+'/api/clear-saved'); }catch(e){}
+    $('cfg').value='';fileName='';cfgText='';$('fileInput').value='';cfgLoaded=false;live=false;$('app').classList.remove('live');var sm3=document.querySelector('.smart');if(sm3)sm3.classList.remove('liveP');var sm2=document.querySelector('.smart');if(sm2)sm2.classList.remove('liveP');stopTrafficPolling();
+    $('cfgOk').classList.remove('show');$('sys').classList.remove('on');$('tun').classList.remove('on');
+    
+    $('smartBtn').textContent='智能开启';$('smartBtn').classList.remove('off');$('smartBtn').disabled=false;
+    $('heroTitle').innerHTML='一键智能开启<span class="pill"><i class="dot"></i>待配置</span>';
+    $('heroDesc').innerHTML='粘贴配置内容后点击右侧，自动设为 <b>规则 + 系统代理 + 虚拟网卡</b><br>国内直连 · Google 走住宅 · 反重力正常加载';
+    // 重置节点测试区（不改变高度，只清空值）
+    try{
+      ['tIp','tLoc','tIsp','tTz','tHost','tProxy','tLeak'].forEach(function(id){
+        var el=document.getElementById(id);
+        if(el){ el.textContent=''; el.style.color='var(--sub)'; }
+      });
+      var vd=document.getElementById('tVerdict');
+      if(vd){
+        vd.style.background='rgba(245,166,35,.12)';
+        vd.style.color='#f5a623';
+        vd.textContent='⚠ 尚未完成配置 · 无法显示住宅节点状态';
+      }
+    }catch(e){}
+    toast('已清空');
+  };
+
+
+
+</script>
+</body>
+</html>
