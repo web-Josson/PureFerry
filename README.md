@@ -30,7 +30,7 @@
 
 ### 方式一：下载成品包（推荐）
 
-1. 到 [Releases](https://github.com/web-Josson/PureFerry/releases) 下载 **`净渡PureFerry-v2.0.zip`**（[最新版](https://github.com/web-Josson/PureFerry/releases/latest)）；
+1. 到 [Releases](https://github.com/web-Josson/PureFerry/releases) 下载 **`PureFerry-v2.0.zip`**（[最新版](https://github.com/web-Josson/PureFerry/releases/latest)）；
 2. **完整解压**到任意目录（不要只把 exe 拖出来，`core/` 与 `runtime/` 必须同目录）；
 3. 双击 `启动净渡.vbs`（推荐，无黑框）。若 VBS 被安全策略禁用，改用 `启动净渡-备用.bat`。
 
