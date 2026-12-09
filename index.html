@@ -363,14 +363,16 @@
     if(!live){
       $('smartBtn').textContent='启动中…';$('smartBtn').disabled=true;
       try{
-        const r = await (await fetch(API+'/api/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text})})).json();
+        const r = await (await fetch(API+'/api/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text, tun: document.getElementById('tun') && document.getElementById('tun').classList.contains('on')})})).json();
         if(!r.ok) throw new Error(r.error||'启动失败');
         live=true;cfgLoaded=true;cfgText=text;
         document.querySelector('.smart').classList.add('liveP');
         $('cfgOk').classList.add('show');
         $('app').classList.add('live');
         setSeg('rule');
-        $('sys').classList.add('on');$('tun').classList.add('on');
+        $('sys').classList.add('on');
+        // TUN 不自动点亮：需用户手动开启才会真实生效
+        if(!document.getElementById('tun').classList.contains('on')){ $('tun').classList.remove('on'); }
         $('smartBtn').textContent='一键关闭';$('smartBtn').classList.add('off');
         $('heroTitle').innerHTML='智能模式运行中<span class="pill"><i class="dot"></i>已连接</span>';
         $('heroDesc').innerHTML='规则 + 系统代理 + 虚拟网卡 全部生效<br>内核 PID <b>'+r.pid+'</b> · 本地代理 <b>127.0.0.1:7890</b>';
@@ -413,10 +415,51 @@
     if(live) await (await fetch(API+'/api/mode',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:b.dataset.m})})).json();
     toast('模式已切换：'+b.dataset.m+(live?'（已下发内核）':'（启动后生效）'));
   });
-  ['sys','tun'].forEach(id=>$(id).onclick=()=>{
-    $(id).classList.toggle('on');
-    toast((id==='sys'?'系统代理':'虚拟网卡')+(($(id).classList.contains('on'))?' 已开':' 已关')+'（由智能开启统一管理）');
-  });
+  // 系统代理开关（真实生效：调用 /api/stop 关闭 / 重开）
+  $('sys').onclick = async ()=>{
+    const el = $('sys');
+    const willOn = !el.classList.contains('on');
+    if(willOn){
+      if(!live){ toast('请先点击「智能开启」'); return; }
+      el.classList.add('on');
+      toast('系统代理 已开');
+    } else {
+      el.classList.remove('on');
+      try{ await fetch(API+'/api/proxy-off'); }catch(e){}
+      toast('系统代理 已关');
+    }
+  };
+
+  // TUN 虚拟网卡开关（真实生效：调用 /api/tun 重建内核）
+  $('tun').onclick = async ()=>{
+    const el = $('tun');
+    const willOn = !el.classList.contains('on');
+    if(!live){
+      toast('请先点击「智能开启」再切换 TUN');
+      return;
+    }
+    el.style.opacity = '.5';
+    try{
+      const r = await (await fetch(API+'/api/tun',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({on: willOn})
+      })).json();
+      if(!r.ok){
+        toast(r.error || 'TUN 切换失败');
+        el.style.opacity = '';
+        return;
+      }
+      if(willOn) el.classList.add('on'); else el.classList.remove('on');
+      toast('虚拟网卡 ' + (willOn ? '已开启（接管全部流量）' : '已关闭'));
+      // 刷新状态
+      setTimeout(refreshStatus, 1500);
+    }catch(e){
+      toast('TUN 请求失败：' + e.message);
+    }finally{
+      el.style.opacity = '';
+    }
+  };
 
   // 粘贴/输入监听（多重兜底 + 视觉反馈）
   let cfgEl = document.getElementById('cfg');

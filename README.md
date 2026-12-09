@@ -30,11 +30,13 @@
 
 ### 方式一：下载成品包（推荐）
 
-1. 到 [Releases](https://github.com/web-Josson/PureFerry/releases) 下载 `净渡PureFerry-v1.0.zip`；
+1. 到 [Releases](https://github.com/web-Josson/PureFerry/releases) 下载 **`净渡PureFerry-v2.0.zip`**（[最新版](https://github.com/web-Josson/PureFerry/releases/latest)）；
 2. **完整解压**到任意目录（不要只把 exe 拖出来，`core/` 与 `runtime/` 必须同目录）；
 3. 双击 `启动净渡.vbs`（推荐，无黑框）。若 VBS 被安全策略禁用，改用 `启动净渡-备用.bat`。
 
 首次启动会在桌面创建快捷方式，之后直接双击桌面图标即可。
+
+> **使用 TUN（虚拟网卡）时**：请右键启动器选择「以管理员身份运行」。v2.0 已内置 `core/wintun.dll` 并修复了 v1.0 的 TUN 开关 BUG。
 
 ### 方式二：从源码运行
 

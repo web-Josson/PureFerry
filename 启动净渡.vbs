@@ -4,7 +4,34 @@ Dim ws, fso, dir, node, webPort, mixPort
 Set ws  = CreateObject("WScript.Shell")
 Set fso = CreateObject("Scripting.FileSystemObject")
 dir = fso.GetParentFolderName(WScript.ScriptFullName)
+
+' ---------- 自动提权（TUN 需要管理员权限） ----------
+' 用 net session 检测是否已是管理员；不是则用 ShellExecute runas 提权重启
+Dim isElevated
+isElevated = False
+On Error Resume Next
+ws.Run "cmd /c net session >nul 2>&1", 0, True
+If Err.Number = 0 Then isElevated = True
+Err.Clear
+On Error GoTo 0
+
+If Not isElevated Then
+  On Error Resume Next
+  Dim shellApp
+  Set shellApp = CreateObject("Shell.Application")
+  ' 以管理员身份重新运行本脚本
+  shellApp.ShellExecute "wscript.exe", Q & WScript.ScriptFullName & Q, dir, "runas", 1
+  If Err.Number = 0 Then
+    ' 提权窗口已启动，本进程退出
+    WScript.Quit 0
+  End If
+  Err.Clear
+  On Error GoTo 0
+  ' 用户拒绝提权：继续以普通权限运行（TUN 不可用，系统代理正常）
+End If
+
 node = dir & "\runtime\node.exe"
+
 
 ' ---------- 端口检测（纯 COM，零窗口弹出） ----------
 ' 通过尝试 TCP 连接判断：能连上=有服务；连不上=空闲
@@ -123,6 +150,16 @@ If Err.Number = 0 And Len(scDesktop) > 0 Then
     End If
     scLnk.Save
   End If
+End If
+Err.Clear
+On Error GoTo 0
+
+' ---------- 预启动 wintun 驱动服务（TUN 需要） ----------
+On Error Resume Next
+Dim wintunRunning, scOut
+Set scOut = ws.Exec("sc query wintun")
+If InStr(scOut.StdOut.ReadAll, "RUNNING") = 0 Then
+  ws.Run "cmd /c sc start wintun >nul 2>&1", 0, True
 End If
 Err.Clear
 On Error GoTo 0

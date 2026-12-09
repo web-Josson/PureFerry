@@ -21,10 +21,23 @@ const WEB_PORT = parseInt(process.argv[2] || '17890', 10);
 const MIX_PORT = parseInt(process.argv[3] || '7890', 10);
 
 let coreProc = null;
+let tunEnabled = false;          // TUN 开关状态
+let lastCfgText = '';            // 最近一次用户配置（用于切换TUN时重建）
 
 // ---------- 日志（写文件，便于排障） ----------
 function ensureDir(d){ try{ if(!fs.existsSync(d)) fs.mkdirSync(d,{recursive:true}); }catch(e){} }
 ensureDir(USER_DIR);
+
+function isAdmin(){
+  try{
+    const { execFileSync } = require('child_process');
+    const out = execFileSync('net.exe',['session'],{timeout:3000,windowsHide:true,stdio:'pipe'});
+    return true;
+  }catch(e){
+    // net session 需要管理员权限；失败说明非管理员
+    return false;
+  }
+}
 
 function log(...a){
   const line = `[${new Date().toISOString()}] ` + a.map(x=>{
@@ -54,17 +67,30 @@ function selfCheck(){
 }
 
 // ---------- 配置构建（容错） ----------
-function buildConfig(rawText){
+function buildConfig(rawText, tun){
   let cfg = String(rawText||'').replace(/^\uFEFF/,'').trim();
   if(!cfg) throw new Error('配置内容为空');
-  // 去掉会导致冲突的顶层字段
+  // 去掉会导致冲突的顶层字段（含旧的 tun 段，避免重复）
   cfg = cfg.replace(/^mixed-port\s*:.*$/gm,'')
            .replace(/^port\s*:.*$/gm,'')
            .replace(/^socks-port\s*:.*$/gm,'')
            .replace(/^external-controller\s*:.*$/gm,'')
            .replace(/^mode\s*:.*$/gm,'')
            .trim();
-  return `mixed-port: ${MIX_PORT}\nmode: rule\nexternal-controller: 127.0.0.1:${API_PORT}\nallow-lan: false\n` + cfg + '\n';
+  // 移除用户配置里可能存在的 tun 段（整块，含缩进子项）
+  cfg = cfg.replace(/^tun:[\s\S]*?(?=^[a-zA-Z]|$(?![\s\S]))/m, '');
+
+  const tunBlock = tun ? (
+    'tun:\n' +
+    '  enable: true\n' +
+    '  stack: gvisor\n' +
+    '  dns-hijack:\n' +
+    '    - any:53\n' +
+    '  auto-route: true\n' +
+    '  auto-detect-interface: true\n'
+  ) : '';
+
+  return `mixed-port: ${MIX_PORT}\nmode: rule\nexternal-controller: 127.0.0.1:${API_PORT}\nallow-lan: false\n` + tunBlock + cfg + '\n';
 }
 
 // ---------- 内核管理 ----------
@@ -79,10 +105,12 @@ function stopCore(){
   }catch(e){}
 }
 
-function startCore(text){
+function startCore(text, tun){
+  lastCfgText = text;
+  tunEnabled = !!tun;
   stopCore();
   ensureDir(USER_DIR);
-  const cfg = buildConfig(text);
+  const cfg = buildConfig(text, tun);
   fs.writeFileSync(CFG_PATH, cfg, 'utf8');
 
   // 配置校验（失败时给出明确原因）
@@ -188,7 +216,7 @@ const server = http.createServer(async (req,res)=>{
       res.end(JSON.stringify({ok:true})); return;
     }
     if(p==='/api/status'){
-      res.end(JSON.stringify({running:!!coreProc,pid:coreProc?coreProc.pid:null,webPort:WEB_PORT,mixPort:MIX_PORT})); return;
+      res.end(JSON.stringify({running:!!coreProc,pid:coreProc?coreProc.pid:null,webPort:WEB_PORT,mixPort:MIX_PORT,tun:tunEnabled,admin:isAdmin()})); return;
     }
     if(p==='/api/ports'){
       res.end(JSON.stringify({webPort:WEB_PORT,mixPort:MIX_PORT,apiPort:API_PORT})); return;
@@ -207,7 +235,8 @@ const server = http.createServer(async (req,res)=>{
             if(!text.trim()){ res.end(JSON.stringify({ok:false,error:'配置内容为空，请先粘贴配置'})); return; }
             // 持久化保存用户原始配置（下次启动自动恢复）
             try{ fs.writeFileSync(SAVED_CFG, text, 'utf8'); }catch(e){ log('保存配置失败:', e.message); }
-            const pid = startCore(text);
+            const wantTun = !!(JSON.parse(body).tun);
+            const pid = startCore(text, wantTun);
             setTimeout(()=>{ setProxy(true); }, 900);
             res.end(JSON.stringify({ok:true,pid,mixPort:MIX_PORT}));
           }catch(err){
@@ -217,6 +246,49 @@ const server = http.createServer(async (req,res)=>{
         })();
       });
       return;
+    }
+    if(p==='/api/tun'){
+      // 切换 TUN：需要重建内核
+      let body=''; req.on('data',c=>body+=c);
+      req.on('end',()=>{
+        (()=>{
+          try{
+            const want = !!(JSON.parse(body||'{}').on);
+            if(!isAdmin()){
+              res.end(JSON.stringify({ok:false,error:'TUN 需要管理员权限，请右键启动器选择「以管理员身份运行」'}));
+              return;
+            }
+            if(!lastCfgText){
+              res.end(JSON.stringify({ok:false,error:'请先开启一次代理，再切换 TUN'}));
+              return;
+            }
+            const pid = startCore(lastCfgText, want);
+            setTimeout(()=>{ setProxy(true); }, 900);
+            log('TUN 切换为:', want ? '开启' : '关闭');
+            res.end(JSON.stringify({ok:true, tun:want, pid}));
+          }catch(e){
+            res.end(JSON.stringify({ok:false, error:e.message}));
+          }
+        })();
+      });
+      return;
+    }
+    if(p==='/api/tun-state'){
+      // 读内核实际 TUN 状态
+      (async()=>{
+        const cfg = await coreApi('/configs');
+        const tun = !!(cfg && cfg.tun && cfg.tun.enable);
+        res.end(JSON.stringify({ok:true, tun, enabled:tunEnabled}));
+      })();
+      return;
+    }
+    if(p==='/api/proxy-off'){
+      setProxy(false);
+      res.end(JSON.stringify({ok:true, proxy:false})); return;
+    }
+    if(p==='/api/proxy-on'){
+      setProxy(true);
+      res.end(JSON.stringify({ok:true, proxy:true})); return;
     }
     if(p==='/api/stop'){
       setProxy(false); stopCore();
