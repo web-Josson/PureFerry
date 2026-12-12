@@ -5,31 +5,6 @@ Set ws  = CreateObject("WScript.Shell")
 Set fso = CreateObject("Scripting.FileSystemObject")
 dir = fso.GetParentFolderName(WScript.ScriptFullName)
 
-' ---------- 自动提权（TUN 需要管理员权限） ----------
-' 用 net session 检测是否已是管理员；不是则用 ShellExecute runas 提权重启
-Dim isElevated
-isElevated = False
-On Error Resume Next
-ws.Run "cmd /c net session >nul 2>&1", 0, True
-If Err.Number = 0 Then isElevated = True
-Err.Clear
-On Error GoTo 0
-
-If Not isElevated Then
-  On Error Resume Next
-  Dim shellApp
-  Set shellApp = CreateObject("Shell.Application")
-  ' 以管理员身份重新运行本脚本
-  shellApp.ShellExecute "wscript.exe", Q & WScript.ScriptFullName & Q, dir, "runas", 1
-  If Err.Number = 0 Then
-    ' 提权窗口已启动，本进程退出
-    WScript.Quit 0
-  End If
-  Err.Clear
-  On Error GoTo 0
-  ' 用户拒绝提权：继续以普通权限运行（TUN 不可用，系统代理正常）
-End If
-
 node = dir & "\runtime\node.exe"
 
 
@@ -155,12 +130,9 @@ Err.Clear
 On Error GoTo 0
 
 ' ---------- 预启动 wintun 驱动服务（TUN 需要） ----------
+' 用直接启动方式，不用 ws.Exec（会挂起）
 On Error Resume Next
-Dim wintunRunning, scOut
-Set scOut = ws.Exec("sc query wintun")
-If InStr(scOut.StdOut.ReadAll, "RUNNING") = 0 Then
-  ws.Run "cmd /c sc start wintun >nul 2>&1", 0, True
-End If
+ws.Run "cmd /c sc start wintun >nul 2>&1", 0, True
 Err.Clear
 On Error GoTo 0
 
@@ -182,7 +154,7 @@ Set fh = fso.CreateTextFile(dir & "\user-data\ports.json", True)
 fh.Write "{""webPort"":" & webPort & ",""mixPort"":" & mixPort & "}"
 fh.Close
 
-SetProxy True, mixPort
+' [已修复] 系统代理由 server.js 在内核启动成功后设置，此处不再预设
 
 ' ---------- 启动服务（0 = 完全隐藏，不弹任何窗口） ----------
 ws.CurrentDirectory = dir
@@ -222,5 +194,31 @@ appArgs = " --app=http://127.0.0.1:" & webPort & _
           " --window-size=1000,843 --no-first-run --no-default-browser-check" & _
           " --disable-background-networking --disable-component-update" & _
           " --disable-features=Translate,DefaultBrowserSetting,msEdgeUpdate" & _
-          " --disable-sync --force-dark-mode --enable-features=WebUIDarkMode"
+          " --disable-sync --force-dark-mode --disable-quic --enable-features=WebUIDarkMode"
 ws.Run Q & edge & Q & appArgs, 1, False
+ ' ---------- 启动后台监视器 ----------
+Dim monitorVbs, mf
+monitorVbs = dir & "\user-data\watchdog.vbs"
+Set mf = fso.CreateTextFile(monitorVbs, True)
+mf.WriteLine "Set w = CreateObject(""WScript.Shell"")"
+mf.WriteLine "Set http = CreateObject(""MSXML2.ServerXMLHTTP"")"
+mf.WriteLine "url = ""http://127.0.0.1:" & webPort & "/api/ui-signal"""
+mf.WriteLine "Do While True"
+mf.WriteLine "  alive = False"
+mf.WriteLine "  On Error Resume Next"
+mf.WriteLine "  http.setTimeouts 1000,1000,1000,1000"
+mf.WriteLine "  http.Open ""GET"", url, False"
+mf.WriteLine "  http.Send"
+mf.WriteLine "  If Err.Number = 0 Then"
+mf.WriteLine "    If InStr(http.ResponseText, ""ALIVE"") > 0 Then alive = True"
+mf.WriteLine "  End If"
+mf.WriteLine "  Err.Clear"
+mf.WriteLine "  On Error GoTo 0"
+mf.WriteLine "  If Not alive Then"
+mf.WriteLine "    w.RegWrite ""HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings\ProxyEnable"", 0, ""REG_DWORD"""
+mf.WriteLine "    Exit Do"
+mf.WriteLine "  End If"
+mf.WriteLine "  WScript.Sleep 3000"
+mf.WriteLine "Loop"
+mf.Close
+ws.Run Q & "wscript.exe" & Q & " //B " & Q & monitorVbs & Q, 0, False

@@ -194,7 +194,7 @@
       <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
       设置
     </button>
-    <div class="ver" style="font-size:10px;padding:3px 8px">v1.0</div>
+    <div class="ver" style="font-size:10px;padding:3px 8px">v3.2</div>
   </header>
 
   <!-- 流量详情页（独立页面） -->
@@ -203,6 +203,25 @@
       <button class="tp-back" id="tpBack">←</button>
       <h2>流量统计</h2>
       <span class="tp-live"><i></i>实时</span>
+    </div>
+    <!-- 套餐流量可视化 -->
+    <div class="tp-usage" id="planBox" style="margin-bottom:14px;display:none">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px">
+        <b style="font-size:13px">套餐流量</b>
+        <span id="planStatus" style="font-size:11px;color:var(--sub)">读取中…</span>
+      </div>
+      <div style="display:flex;justify-content:space-between;margin-bottom:8px">
+        <div style="text-align:center;flex:1"><div style="font-size:11px;color:var(--sub)">已使用</div><b id="planUsed" style="font-size:20px;color:var(--a1)">—</b><small style="font-size:11px;color:var(--sub)"> GB</small></div>
+        <div style="text-align:center;flex:1"><div style="font-size:11px;color:var(--sub)">剩余</div><b id="planRemain" style="font-size:20px;color:var(--ok)">—</b><small style="font-size:11px;color:var(--sub)"> GB</small></div>
+        <div style="text-align:center;flex:1"><div style="font-size:11px;color:var(--sub)">总量</div><b id="planTotal" style="font-size:20px;color:var(--txt)">—</b><small style="font-size:11px;color:var(--sub)"> GB</small></div>
+      </div>
+      <div style="height:12px;border-radius:7px;background:var(--panel2);overflow:hidden;margin-top:10px">
+        <i id="planBar" style="display:block;height:100%;width:0%;border-radius:7px;background:linear-gradient(90deg,var(--a1),var(--a2));transition:width .6s"></i>
+      </div>
+      <div style="display:flex;justify-content:space-between;margin-top:6px;font-size:11px;color:var(--sub)">
+        <span id="planPercent">—</span>
+        <span>数据来自订阅信息</span>
+      </div>
     </div>
     <div class="tp-cards">
       <div class="tp-card used"><span>累计上传</span><b id="upTotal">0<small>B</small></b></div>
@@ -377,6 +396,7 @@
         $('heroTitle').innerHTML='智能模式运行中<span class="pill"><i class="dot"></i>已连接</span>';
         $('heroDesc').innerHTML='规则 + 系统代理 + 虚拟网卡 全部生效<br>内核 PID <b>'+r.pid+'</b> · 本地代理 <b>127.0.0.1:7890</b>';
         refreshProxies();
+        startTrafficPolling();   // 启动后立即开始流量曲线
         toast('✓ 已启动：规则 + 系统代理 + 虚拟网卡');
       }catch(e){
         toast('✗ 启动失败：'+e.message);
@@ -482,7 +502,12 @@
     if(document.getElementById('smartBtn')){
       document.getElementById('smartBtn').addEventListener('mousedown', updateStatus, true);
     }
-    setInterval(updateStatus, 1000);  // 每秒兜底刷新
+    setInterval(updateStatus, 1000);
+
+  // ===== UI 心跳：告诉后端界面还活着（后端据此判断窗口是否关闭） =====
+  setInterval(()=>{ try{ fetch(API+'/api/heartbeat'); }catch(e){} }, 1000);
+  try{ fetch(API+'/api/heartbeat'); }catch(e){}
+  // 每秒兜底刷新
   }
   updateStatus();
 
@@ -553,7 +578,13 @@
   let chartTimer=null, chartData=[];
   function drawChart(){
     const cv=$('trafficChart'); if(!cv) return;
-    const ctx=cv.getContext('2d'); const w=cv.width=cv.clientWidth*2, h=cv.height=cv.clientHeight*2;
+    const wrap = cv.parentElement;
+    // 用容器实际尺寸；隐藏时用默认高度，避免 clientWidth=0
+    const cw = Math.max(1, cv.clientWidth || (wrap && wrap.clientWidth) || 900);
+    const ch = Math.max(1, cv.clientHeight || (wrap && wrap.clientHeight) || 120);
+    const dpr = 2;
+    const w = cv.width = Math.round(cw*dpr), h = cv.height = Math.round(ch*dpr);
+    const ctx=cv.getContext('2d');
     ctx.clearRect(0,0,w,h);
     const n=chartData.length; if(n<2) return;
     const max=Math.max(...chartData.map(d=>Math.max(d.up,d.down)),1);
@@ -584,7 +615,38 @@
   }
   function startTrafficPolling(){ if(!chartTimer){ chartTimer=setInterval(pulseData,1000); pulseData(); } }
   function stopTrafficPolling(){ if(chartTimer){clearInterval(chartTimer);chartTimer=null;} }
-  $('trafficBtn').onclick=()=>{
+  // ===== 套餐流量加载（订阅真实数据） =====
+  async function loadPlanUsage(){
+    const box = document.getElementById('planBox');
+    if(!box) return;
+    try{
+      const resp = await fetch(API+'/api/usage');
+      const r = await resp.json();
+      if(r && r.ok){
+        box.style.display='block';
+        document.getElementById('planUsed').textContent = r.usedGB;
+        document.getElementById('planRemain').textContent = r.remainGB;
+        document.getElementById('planTotal').textContent = r.totalGB;
+        document.getElementById('planBar').style.width = Math.min(100, 100 - r.percent) + '%';
+        document.getElementById('planPercent').textContent = '已用 ' + r.percent + '%';
+        const st = document.getElementById('planStatus');
+        st.textContent = '订阅实时数据';
+        st.style.color = 'var(--ok)';
+      } else {
+        box.style.display='block';
+        const st = document.getElementById('planStatus');
+        st.textContent = (r && r.reason) ? r.reason : '订阅未返回流量信息';
+        st.style.color = 'var(--sub)';
+      }
+    }catch(e){
+      const box2 = document.getElementById('planBox');
+      if(box2) box2.style.display='block';
+      const st = document.getElementById('planStatus');
+      if(st){ st.textContent='读取失败'; st.style.color='#e05252'; }
+    }
+  }
+
+  $('trafficBtn').onclick=()=>{ loadPlanUsage();
     $('trafficPage').classList.add('show');
     if(live) startTrafficPolling();
     else toast('请先智能开启，再查看实时流量');
@@ -693,9 +755,6 @@
     }catch(e){}
     toast('已清空');
   };
-
-
-
 </script>
 </body>
 </html>

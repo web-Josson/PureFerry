@@ -1,6 +1,6 @@
 {
   "name": "pureferry",
-  "version": "2.0.0",
+  "version": "3.2.0",
   "private": true,
   "description": "净渡 PureFerry — 极简 Windows 代理客户端，把 Clash / Mihomo 配置变成可直接使用的代理环境",
   "main": "server.js",

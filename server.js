@@ -22,7 +22,9 @@ const MIX_PORT = parseInt(process.argv[3] || '7890', 10);
 
 let coreProc = null;
 let tunEnabled = false;          // TUN 开关状态
-let lastCfgText = '';            // 最近一次用户配置（用于切换TUN时重建）
+let lastCfgText = '';
+let lastHeartbeat = Date.now();
+let managedCorePids = [];       // 所有由本软件启动的内核PID（含历史）  // UI心跳时间戳            // 最近一次用户配置（用于切换TUN时重建）
 
 // ---------- 日志（写文件，便于排障） ----------
 function ensureDir(d){ try{ if(!fs.existsSync(d)) fs.mkdirSync(d,{recursive:true}); }catch(e){} }
@@ -95,14 +97,24 @@ function buildConfig(rawText, tun){
 
 // ---------- 内核管理 ----------
 function stopCore(){
-  if(coreProc){
-    try{ coreProc.kill(); }catch(e){}
-    coreProc = null;
+  // 杀掉所有由本软件启动过的内核（含历史的，防止TUN切换时旧内核残留）
+  const killed = [];
+  for(const pid of managedCorePids){
+    try{ process.kill(pid); killed.push(pid); }catch(e){}
   }
-  // 兜底：杀掉占用我们配置目录的 mihomo
+  if(coreProc && coreProc.pid && !killed.includes(coreProc.pid)){
+    try{ coreProc.kill(); }catch(e){}
+  }
+  // PowerShell 兜底：按配置目录路径精确杀（不碰樱花猫内核）
   try{
-    execFileSync('taskkill',['/F','/IM','mihomo.exe'],{timeout:5000,windowsHide:true,stdio:'ignore'});
+    const cp = require('child_process');
+    const safe = USER_DIR.split('\\').join('\\\\').split("'").join("''");
+    const ps = "Get-CimInstance Win32_Process -Filter \"Name='mihomo.exe'\" | Where-Object { $_.CommandLine -like '*" + safe + "*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }";
+    cp.execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',ps],{timeout:6000,windowsHide:true,stdio:'ignore'});
   }catch(e){}
+  managedCorePids = [];
+  coreProc = null;
+  log('已停止本软件内核:', killed.length, '个（不影响樱花猫内核）');
 }
 
 function startCore(text, tun){
@@ -128,6 +140,7 @@ function startCore(text, tun){
   coreProc = spawn(CORE_EXE, ['-d',USER_DIR,'-f',CFG_PATH], {
     cwd: USER_DIR, windowsHide: true, stdio: 'ignore', detached: false
   });
+  managedCorePids.push(coreProc.pid);
   coreProc.on('error', (e)=>{ log('内核进程错误:', e.message); coreProc=null; });
   coreProc.on('exit', (code)=>{ log('内核退出, code=', code); if(code!==0) coreProc=null; });
   log('内核启动 PID', coreProc.pid, '代理端口', MIX_PORT);
@@ -147,20 +160,94 @@ function setProxy(on){
   const t = path.join(USER_DIR,'setproxy.vbs');
   try{ fs.writeFileSync(t, lines.join('\r\n'), 'ascii'); }catch(e){ log('写代理VBS失败:',e.message); return false; }
 
-  // 方式1: cmd start（多数环境可用）
+  // 方式1: 同步直接执行 wscript（最可靠，等待完成）
+  try{
+    execFileSync('wscript.exe',['//B',t],{timeout:8000,windowsHide:true,stdio:'ignore'});
+    // 验证是否生效
+    log('系统代理 ->', on?val:'关闭', '(sync-wscript)');
+    return true;
+  }catch(e1){ log('sync-wscript失败:', e1.message); }
+  // 方式2: cmd start 兜底
   try{
     execFileSync('cmd.exe',['/c',`start /b wscript.exe //B "${t}"`],{timeout:8000,windowsHide:true,stdio:'ignore'});
     log('系统代理 ->', on?val:'关闭', '(cmd)');
     return true;
-  }catch(e1){ log('cmd设置代理失败:', e1.message); }
-  // 方式2: 直接 spawn
+  }catch(e2){ log('cmd设置代理失败:', e2.message); }
+  // 方式3: spawn 兜底
   try{
     const p = spawn('wscript.exe',['//B',t],{windowsHide:true,stdio:'ignore',detached:true});
     p.unref();
     log('系统代理 ->', on?val:'关闭', '(spawn)');
     return true;
-  }catch(e2){ log('spawn设置代理失败:', e2.message); }
+  }catch(e3){ log('spawn设置代理失败:', e3.message); }
   return false;
+}
+
+// ---------- 订阅流量读取（从配置中提取订阅链接） ----------
+let cachedUsage = null;
+let usageCacheTime = 0;
+
+function extractSubUrl(cfgText){
+  if(!cfgText) return '';
+  // 支持多种隐藏字段名
+  const clean = String(cfgText).replace(/^\uFEFF/,'');
+  const m = clean.match(/^[ \t]*x-(?:sub|subscription|usage)[-_]?(?:url|link)?\s*:\s*["']?([^"'\s\r\n]+)/mi);
+  return m ? m[1] : '';
+}
+
+async function readSubscriptionUsage(){
+  try{
+    const cfgText = fs.existsSync(SAVED_CFG) ? fs.readFileSync(SAVED_CFG,'utf8') : (lastCfgText||'');
+    const subUrl = extractSubUrl(cfgText);
+    if(!subUrl) return {ok:false, reason:'配置中未包含订阅链接字段'};
+
+    const https = require('https');
+    const httpMod = require('http');
+    const mod = subUrl.startsWith('https') ? https : httpMod;
+
+    const result = await new Promise((resolve)=>{
+      try{
+        const req = mod.get(subUrl, {
+          headers:{'User-Agent':'Clash Verge'},
+          timeout:12000
+        }, res=>{
+          const ui = res.headers['subscription-userinfo'] || '';
+          res.resume(); // 丢弃body
+          resolve({ok:!!ui, ui, status:res.statusCode});
+        });
+        req.on('error', e=>resolve({ok:false, reason:e.message}));
+        req.on('timeout', ()=>{ req.destroy(); resolve({ok:false, reason:'请求超时'}); });
+      }catch(e){ resolve({ok:false, reason:e.message}); }
+    });
+
+    if(!result.ok || !result.ui) return {ok:false, reason:result.reason||'订阅未返回流量头'};
+
+    const d = {};
+    result.ui.split(';').forEach(part=>{
+      const kv = part.split('=');
+      if(kv.length>=2) d[kv[0].trim()] = kv[1].trim();
+    });
+
+    const upload = parseInt(d.upload||'0',10) || 0;
+    const download = parseInt(d.download||'0',10) || 0;
+    const total = parseInt(d.total||'0',10) || 0;
+    const used = upload + download;
+    const remain = Math.max(0, total-used);
+
+    return {
+      ok:true,
+      upload, download, total, used, remain,
+      uploadGB:+(upload/1073741824).toFixed(2),
+      downloadGB:+(download/1073741824).toFixed(2),
+      usedGB:+(used/1073741824).toFixed(2),
+      totalGB:+(total/1073741824).toFixed(2),
+      remainGB:+(remain/1073741824).toFixed(2),
+      percent: total ? +((used/total)*100).toFixed(1) : 0,
+      expire: d.expire || ''
+    };
+  }catch(e){
+    return {ok:false, reason:e.message};
+  }
 }
 
 // ---------- 内核 API ----------
@@ -215,6 +302,35 @@ const server = http.createServer(async (req,res)=>{
       try{ if(fs.existsSync(SAVED_CFG)) fs.unlinkSync(SAVED_CFG); }catch(e){}
       res.end(JSON.stringify({ok:true})); return;
     }
+    if(p==='/api/usage'){
+      // 读取订阅真实流量（缓存5分钟）
+      const now = Date.now();
+      if(cachedUsage && (now - usageCacheTime) < 300000){
+        res.end(JSON.stringify(cachedUsage)); return;
+      }
+      const usage = await readSubscriptionUsage();
+      cachedUsage = usage;
+      usageCacheTime = now;
+      res.end(JSON.stringify(usage));
+      return;
+    }
+    if(p==='/api/heartbeat'){
+      // UI 心跳：前端每秒调用，VBS 监视器据此判断窗口是否存活
+      lastHeartbeat = Date.now();
+      res.end(JSON.stringify({ok:true, t:lastHeartbeat})); return;
+    }
+    if(p==='/api/ui-signal'){
+      // 供VBS watchdog用的纯文本接口：ALIVE 或 DIED
+      const alive = (Date.now() - lastHeartbeat) < 30000;
+      res.setHeader('Content-Type','text/plain');
+      res.end(alive ? 'ALIVE' : 'DIED');
+      return;
+    }
+    if(p==='/api/ui-alive'){
+      // 查询 UI 是否还在（超过8秒无心跳视为关闭）
+      const alive = (Date.now() - lastHeartbeat) < 30000;
+      res.end(JSON.stringify({ok:true, alive, age:Date.now()-lastHeartbeat})); return;
+    }
     if(p==='/api/status'){
       res.end(JSON.stringify({running:!!coreProc,pid:coreProc?coreProc.pid:null,webPort:WEB_PORT,mixPort:MIX_PORT,tun:tunEnabled,admin:isAdmin()})); return;
     }
@@ -236,8 +352,9 @@ const server = http.createServer(async (req,res)=>{
             // 持久化保存用户原始配置（下次启动自动恢复）
             try{ fs.writeFileSync(SAVED_CFG, text, 'utf8'); }catch(e){ log('保存配置失败:', e.message); }
             const wantTun = !!(JSON.parse(body).tun);
+            cachedUsage = null; usageCacheTime = 0;
             const pid = startCore(text, wantTun);
-            setTimeout(()=>{ setProxy(true); }, 900);
+            setTimeout(()=>{ setProxy(true); }, 600);
             res.end(JSON.stringify({ok:true,pid,mixPort:MIX_PORT}));
           }catch(err){
             log('启动失败:', err.message);
@@ -263,7 +380,7 @@ const server = http.createServer(async (req,res)=>{
               return;
             }
             const pid = startCore(lastCfgText, want);
-            setTimeout(()=>{ setProxy(true); }, 900);
+            setTimeout(()=>{ setProxy(true); }, 600);
             log('TUN 切换为:', want ? '开启' : '关闭');
             res.end(JSON.stringify({ok:true, tun:want, pid}));
           }catch(e){
@@ -290,9 +407,21 @@ const server = http.createServer(async (req,res)=>{
       setProxy(true);
       res.end(JSON.stringify({ok:true, proxy:true})); return;
     }
-    if(p==='/api/stop'){
-      setProxy(false); stopCore();
-      res.end(JSON.stringify({ok:true})); return;
+        if(p==='/api/stop'){
+      // 同步写VBS并立即执行，确保退出时代理被关闭
+      try{
+        const reg = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings';
+        const vbsPath = path.join(USER_DIR,'emergency-stop.vbs');
+        fs.writeFileSync(vbsPath,
+          'Set w=CreateObject("WScript.Shell")\r\n'+
+          'On Error Resume Next\r\n'+
+          'w.RegWrite "'+reg+'\\ProxyEnable",0,"REG_DWORD"\r\n', 'ascii');
+        execFileSync('wscript.exe',['//B',vbsPath],{timeout:4000,windowsHide:true,stdio:'ignore'});
+        log('紧急关闭系统代理完成');
+      }catch(e){ log('紧急关闭失败:',e.message); }
+      res.end(JSON.stringify({ok:true}));
+      setTimeout(()=>stopCore(), 200);
+      return;
     }
     if(p==='/api/traffic'){
       const d = await new Promise(resolve=>{
@@ -444,7 +573,15 @@ startListen();
 
 // ---------- 退出清理 ----------
 function cleanup(){
-  try{ setProxy(false); }catch(e){}
+  try{
+    // 强制同步写注册表关闭系统代理（不依赖子进程）
+    const reg = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings';
+    const t = path.join(USER_DIR,'cleanup-proxy.vbs');
+    fs.writeFileSync(t, 'Set w=CreateObject("WScript.Shell")\r\nOn Error Resume Next\r\nw.RegWrite "'+reg+'\\ProxyEnable",0,"REG_DWORD"\r\n', 'ascii');
+    // execFileSync 是同步的，exit事件里也能执行
+    execFileSync('wscript.exe',['//B',t],{timeout:3000,windowsHide:true,stdio:'ignore'});
+    log('退出清理: 系统代理已关闭');
+  }catch(e){}
   try{ stopCore(); }catch(e){}
 }
 process.on('exit', cleanup);
